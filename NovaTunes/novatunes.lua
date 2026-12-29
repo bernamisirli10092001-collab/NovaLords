@@ -1,3 +1,6 @@
+getgenv().NT_VIDEO_API = "https://novatunes-video-server-berkem.onrender.com"
+getgenv().NT_VIDEO_KEY = "3fc14fb025f84ddca2bedc4feae21027"
+
 --[[
 	╔════════════════════════════════════════════════════════════════╗
 	║  NovaTunes v0.11.0                                              ║
