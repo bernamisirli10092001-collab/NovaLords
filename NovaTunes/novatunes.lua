@@ -1,12 +1,9 @@
-getgenv().NT_VIDEO_API = "https://novatunes-video-server-berkem.onrender.com"
-getgenv().NT_VIDEO_KEY = "3fc14fb025f84ddca2bedc4feae21027"
-
 --[[
 	╔════════════════════════════════════════════════════════════════╗
-	║  NovaTunes v0.11.0                                              ║
+	║  NovaTunes v0.11.2                                              ║
 	║  Search · Player · Downloads · Global Chat · GIFs              ║
 	╠════════════════════════════════════════════════════════════════╣
-	║  New in v0.11.0  (favorites + playlists)                        ║
+	║  New in v0.11.2  (favorites + playlists)                        ║
 	║  • Heart on every song, own playlists, play all, save queue    ║
 	╠════════════════════════════════════════════════════════════════╣
 	║  v0.4.0  (playback + downloads)                         ║
@@ -28,7 +25,7 @@ getgenv().NT_VIDEO_KEY = "3fc14fb025f84ddca2bedc4feae21027"
 	╚════════════════════════════════════════════════════════════════╝
 ]]
 
-local NT_VERSION = "v0.11.0"
+local NT_VERSION = "v0.11.2"
 
 local genv = (type(getgenv) == "function" and getgenv()) or _G
 -- Running it twice replaces the old copy instead of stacking two windows
@@ -144,6 +141,8 @@ local DEFAULTS = {
 	speed = 1,
 	muteGame = false,
 	video = false,
+	videoApi = "",
+	videoKey = "",
 	scale = 100,
 	animations = true,
 	volume = 0.7,
@@ -2873,7 +2872,13 @@ end
 
 -- ─── ENGINE: EXTRAS (audio effects, Roblox ids, other sources, local files) ───
 local Audio = { muted = false }
-local Video = { base = genv.NT_VIDEO_API, key = genv.NT_VIDEO_KEY } -- address of the NovaTunes video server
+-- address and key of the NovaTunes video server: typed once in getgenv(), then remembered in the settings file
+local Video = { base = genv.NT_VIDEO_API or Store.data.videoApi, key = genv.NT_VIDEO_KEY or Store.data.videoKey }
+for field, saved in pairs({ videoApi = genv.NT_VIDEO_API, videoKey = genv.NT_VIDEO_KEY }) do
+	if type(saved) == "string" and saved ~= "" and saved ~= Store.data[field] then
+		Store.set(field, saved)
+	end
+end
 do
 	local muted = {}
 	local function mute(o)
@@ -3115,16 +3120,31 @@ do
 		end
 
 		task.spawn(function()
-			local ok, body = pcall(Env.get, url("info"))
+			local res = Env.http({ Url = url("info"), Method = "GET" })
+			if not res then -- executor without a request function
+				local body = Env.get(url("info"))
+				res = body and { status = 200, body = body } or nil
+			end
 			if not alive then
 				return
 			end
-			local info = ok and Net.decode(body)
-			if ok and body == "video too long" then
-				return giveUp(T("This video is too long for the video player.", "Bu video, video oynatıcı için çok uzun."))
+			local status = res and res.status
+			if status == 401 then
+				return giveUp(T("The video server says the key is wrong. Check NT_VIDEO_KEY.", "Video sunucusu parolayı reddetti. NT_VIDEO_KEY'i kontrol et."))
+			elseif status == 413 then
+				return giveUp(T("This video is too long for the video server.", "Bu video, video sunucusu için çok uzun."))
+			elseif status == 429 then
+				return giveUp(T("The video server is busy. Try again in a moment.", "Video sunucusu meşgul. Birazdan tekrar dene."))
+			elseif status ~= 200 then
+				if not status then
+					return giveUp(T("Could not reach the video server. On a free plan it may be waking up: try again in a minute.", "Video sunucusuna ulaşılamadı. Ücretsiz planda uyuyor olabilir: bir dakika sonra tekrar dene."))
+				end
+				warn("[NovaTunes] video server answered " .. tostring(status) .. ": " .. tostring(res.body):sub(1, 120))
+				return giveUp(T("The server could not get this video from YouTube (it may be blocking the server). Check the server log.", "Sunucu bu videoyu YouTube'dan alamadı (YouTube sunucuyu engelliyor olabilir). Sunucu günlüğüne bak."))
 			end
+			local info = Net.decode(res.body)
 			if type(info) ~= "table" or not tonumber(info.duration) then
-				return giveUp(T("The video server did not answer. Check NT_VIDEO_API and the key.", "Video sunucusu cevap vermedi. NT_VIDEO_API adresini ve anahtarı kontrol et."))
+				return giveUp(T("The video server sent an answer NovaTunes does not understand. Is NT_VIDEO_API the right address?", "Video sunucusu NovaTunes'un anlamadığı bir cevap verdi. NT_VIDEO_API doğru adres mi?"))
 			end
 			local ok2, data = pcall(Env.get, url("full.webm")) -- waits until the server has it ready
 			if not alive then
