@@ -1,9 +1,9 @@
 --[[
 	╔════════════════════════════════════════════════════════════════╗
-	║  NovaTunes v0.11.2                                              ║
+	║  NovaTunes v0.12.0                                              ║
 	║  Search · Player · Downloads · Global Chat · GIFs              ║
 	╠════════════════════════════════════════════════════════════════╣
-	║  New in v0.11.2  (favorites + playlists)                        ║
+	║  New in v0.12.0  (favorites + playlists)                        ║
 	║  • Heart on every song, own playlists, play all, save queue    ║
 	╠════════════════════════════════════════════════════════════════╣
 	║  v0.4.0  (playback + downloads)                         ║
@@ -25,7 +25,7 @@
 	╚════════════════════════════════════════════════════════════════╝
 ]]
 
-local NT_VERSION = "v0.11.2"
+local NT_VERSION = "v0.12.0"
 
 local genv = (type(getgenv) == "function" and getgenv()) or _G
 -- Running it twice replaces the old copy instead of stacking two windows
@@ -2724,6 +2724,24 @@ do
 		end
 	end
 
+	-- the video feature asks the same converter for the 360p MP4 (yields; returns a link, or nil and a message)
+	function Player.convertLink(track, onProgress)
+		if not canSave() then
+			return nil, T("This executor cannot save files.", "Bu executor dosya kaydedemiyor.")
+		end
+		local key = "v" .. tostring(track.id)
+		local link, why = convert(track.url or ("https://youtu.be/" .. tostring(track.id)), function(v)
+			Downloads.active[key] = { title = "🎬 " .. tostring(track.title or "?"), progress = v }
+			Downloads.onChange:Fire()
+			if onProgress then
+				onProgress(v)
+			end
+		end, "360")
+		Downloads.active[key] = nil
+		Downloads.onChange:Fire()
+		return link, why
+	end
+
 	Player.resolver = function(track)
 		if not canSave() then
 			App.notify(T("This executor cannot save or play files.", "Bu executor dosya kaydedemiyor veya çalamıyor."), "err")
@@ -3080,7 +3098,7 @@ do
 	end
 	Audio.localDir = localDir
 
-	-- ─── VIDEO: the server prepares the whole video as one small WebM file; it is downloaded once and played ───
+	-- ─── VIDEO: we download the MP4 (same converter as the audio), the server makes a small WebM of it, we play that ───
 	local videoDir = Config.folder .. "/videos"
 
 	function Video.available()
@@ -3098,12 +3116,18 @@ do
 		local id = tostring(track.id)
 		local frame = frames[1]
 
-		local function url(tail)
-			local u = (Video.base:gsub("/+$", "")) .. "/v/" .. id .. "/" .. tail
-			if type(Video.key) == "string" and Video.key ~= "" then
-				u ..= "?key=" .. Net.enc(Video.key)
+		local function api(path, query)
+			local u = (Video.base:gsub("/+$", "")) .. path .. "?" .. (query and (query .. "&") or "")
+			return u .. "key=" .. Net.enc(type(Video.key) == "string" and Video.key or "")
+		end
+
+		local function ask(u) -- yields; returns status, body
+			local res = Env.http({ Url = u, Method = "GET" })
+			if res then
+				return res.status, res.body
 			end
-			return u
+			local body = Env.get(u) -- executor without a request function
+			return body and 200 or nil, body
 		end
 
 		local function stop()
@@ -3120,37 +3144,52 @@ do
 		end
 
 		task.spawn(function()
-			local res = Env.http({ Url = url("info"), Method = "GET" })
-			if not res then -- executor without a request function
-				local body = Env.get(url("info"))
-				res = body and { status = 200, body = body } or nil
-			end
+			local status = ask(api("/check"))
 			if not alive then
 				return
 			end
-			local status = res and res.status
 			if status == 401 then
 				return giveUp(T("The video server says the key is wrong. Check NT_VIDEO_KEY.", "Video sunucusu parolayı reddetti. NT_VIDEO_KEY'i kontrol et."))
-			elseif status == 413 then
-				return giveUp(T("This video is too long for the video server.", "Bu video, video sunucusu için çok uzun."))
-			elseif status == 429 then
-				return giveUp(T("The video server is busy. Try again in a moment.", "Video sunucusu meşgul. Birazdan tekrar dene."))
+			elseif not status then
+				return giveUp(T("Could not reach the video server. On a free plan it may be waking up: try again in a minute.", "Video sunucusuna ulaşılamadı. Ücretsiz planda uyuyor olabilir: bir dakika sonra tekrar dene."))
 			elseif status ~= 200 then
-				if not status then
-					return giveUp(T("Could not reach the video server. On a free plan it may be waking up: try again in a minute.", "Video sunucusuna ulaşılamadı. Ücretsiz planda uyuyor olabilir: bir dakika sonra tekrar dene."))
-				end
-				warn("[NovaTunes] video server answered " .. tostring(status) .. ": " .. tostring(res.body):sub(1, 120))
-				return giveUp(T("The server could not get this video from YouTube (it may be blocking the server). Check the server log.", "Sunucu bu videoyu YouTube'dan alamadı (YouTube sunucuyu engelliyor olabilir). Sunucu günlüğüne bak."))
+				return giveUp(T("The video server answered with an error. Is NT_VIDEO_API the right address?", "Video sunucusu hata verdi. NT_VIDEO_API doğru adres mi?"))
 			end
-			local info = Net.decode(res.body)
-			if type(info) ~= "table" or not tonumber(info.duration) then
-				return giveUp(T("The video server sent an answer NovaTunes does not understand. Is NT_VIDEO_API the right address?", "Video sunucusu NovaTunes'un anlamadığı bir cevap verdi. NT_VIDEO_API doğru adres mi?"))
+
+			-- 1. somebody already prepared this video: just take it
+			local data
+			if (ask(api("/v/" .. id .. "/have"))) == 200 then
+				local st, body = ask(api("/v/" .. id .. "/full.webm"))
+				data = st == 200 and body or nil
 			end
-			local ok2, data = pcall(Env.get, url("full.webm")) -- waits until the server has it ready
 			if not alive then
 				return
 			end
-			if not ok2 or not isWebm(data) then
+
+			-- 2. otherwise download the MP4 ourselves and let the server turn it into WebM
+			if not data then
+				App.notify(T("Preparing the video… this can take up to a minute.", "Video hazırlanıyor… bir dakikayı bulabilir."), "info")
+				local link, why = Player.convertLink(track)
+				if not alive then
+					return
+				end
+				if not link then
+					return giveUp(why or T("The converter could not give the video.", "Dönüştürücü videoyu veremedi."))
+				end
+				local st, body = ask(api("/convert", "id=" .. id .. "&url=" .. Net.enc(link)))
+				if not alive then
+					return
+				end
+				if st == 413 then
+					return giveUp(T("This video is too long or too big for the video server.", "Bu video, video sunucusu için çok uzun ya da büyük."))
+				elseif st == 429 then
+					return giveUp(T("The video server is busy. Try again in a moment.", "Video sunucusu meşgul. Birazdan tekrar dene."))
+				elseif st ~= 200 then
+					return giveUp(T("The video server could not convert this video.", "Video sunucusu bu videoyu dönüştüremedi."))
+				end
+				data = body
+			end
+			if not isWebm(data) then
 				return giveUp(T("The video could not be downloaded.", "Video indirilemedi."))
 			end
 			pcall(function()
