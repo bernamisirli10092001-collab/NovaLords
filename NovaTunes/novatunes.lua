@@ -1,9 +1,9 @@
 --[[
 	╔════════════════════════════════════════════════════════════════╗
-	║  NovaTunes v0.12.0                                              ║
+	║  NovaTunes v0.12.1                                              ║
 	║  Search · Player · Downloads · Global Chat · GIFs              ║
 	╠════════════════════════════════════════════════════════════════╣
-	║  New in v0.12.0  (favorites + playlists)                        ║
+	║  New in v0.12.1  (favorites + playlists)                        ║
 	║  • Heart on every song, own playlists, play all, save queue    ║
 	╠════════════════════════════════════════════════════════════════╣
 	║  v0.4.0  (playback + downloads)                         ║
@@ -25,7 +25,7 @@
 	╚════════════════════════════════════════════════════════════════╝
 ]]
 
-local NT_VERSION = "v0.12.0"
+local NT_VERSION = "v0.12.1"
 
 local genv = (type(getgenv) == "function" and getgenv()) or _G
 -- Running it twice replaces the old copy instead of stacking two windows
@@ -2890,13 +2890,11 @@ end
 
 -- ─── ENGINE: EXTRAS (audio effects, Roblox ids, other sources, local files) ───
 local Audio = { muted = false }
--- address and key of the NovaTunes video server: typed once in getgenv(), then remembered in the settings file
-local Video = { base = genv.NT_VIDEO_API or Store.data.videoApi, key = genv.NT_VIDEO_KEY or Store.data.videoKey }
-for field, saved in pairs({ videoApi = genv.NT_VIDEO_API, videoKey = genv.NT_VIDEO_KEY }) do
-	if type(saved) == "string" and saved ~= "" and saved ~= Store.data[field] then
-		Store.set(field, saved)
-	end
-end
+-- address and key of the NovaTunes video server (getgenv().NT_VIDEO_API / NT_VIDEO_KEY override these)
+local Video = {
+	base = genv.NT_VIDEO_API or "https://novatunes-video-server-berkem.onrender.com",
+	key = genv.NT_VIDEO_KEY or "3fc14fb025f84ddca2bedc4feae21027",
+}
 do
 	local muted = {}
 	local function mute(o)
