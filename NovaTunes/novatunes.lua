@@ -131,9 +131,10 @@ local Config = {
 local DEFAULTS = {
 	lang = "en",
 	fx = "off",
+	chatBell = true,
 	recent = {},
 	accent = "red",
-	rainbow = false,
+	rainbow = true,
 	ui = 0,
 	blocked = {},
 	autoTranslate = false,
@@ -164,7 +165,7 @@ searchHistory = {},
 local Store = { data = {}, dirty = false }
 Store.file = Config.folder .. "/settings.json"
 
-local KEEP = { fx = true, recent = true, volume = true, shuffle = true, repeatMode = true, searchHistory = true, page = true, winW = true, winH = true, winX = true, winY = true, fabX = true, fabY = true }
+local KEEP = { fx = true, recent = true, volume = true, shuffle = true, repeatMode = true, searchHistory = true, page = true, blocked = true, chatBell = true, speed = true, eqLow = true, eqMid = true, eqHigh = true, winW = true, winH = true, winX = true, winY = true, fabX = true, fabY = true }
 
 function Store.load()
 	for k, v in pairs(DEFAULTS) do
@@ -366,12 +367,6 @@ function Theme.setAccent(id)
 			b.obj[b.prop] = Theme[b.key]
 		end
 	end
-end
--- settings saved by the older look are moved to the loader look once
-if Store.data.ui ~= 2 then
-	Store.data.accent, Store.data.rainbow, Store.data.winW, Store.data.winH = "red", false, 0, 0
-	Store.data.winX, Store.data.winY = -1, -1
-	Store.set("ui", 2)
 end
 Theme.setAccent(Store.data.accent)
 
@@ -3387,21 +3382,20 @@ end
 	local plus = { "plus", function() Player.enqueue(track) end }
 	local fav = { "fav", function() Lists.toggleFav(track) end }
 	local add = { "list", function() Lists.pick(track) end }
-	local share = { "share", function() Chat.shareTrack(track) end }
 	local buttons
 	if mode == "search" then
-		buttons = { play(), plus, fav, add, share, { "dl", function() Downloads.start(track) end } }
+		buttons = { play(), plus, fav, add, { "dl", function() Downloads.start(track) end } }
 	elseif mode == "queue" then
 		buttons = {
 			{ "play", function() Player.playIndex(index) end },
 			{ "cross", function() Player.removeAt(index) end },
 		}
 	elseif mode == "fav" then
-		buttons = { play(), plus, fav, add, share }
+		buttons = { play(), plus, fav, add }
 	elseif mode == "plist" then
 		buttons = { play(), plus, fav, { "cross", function() Lists.removeFrom(Lists.open, track.id) end } }
 	else
-		buttons = { play(), plus, fav, add, share, { "cross", function() Downloads.remove(track.id) end } }
+		buttons = { play(), plus, fav, add, { "cross", function() Downloads.remove(track.id) end } }
 	end
 	local btnW = #buttons * 30
 	local holder = Make.frame({
@@ -3470,7 +3464,7 @@ end
 
 -- ─── PAGE: SEARCH ───
 App.pages.search = function(root)
-	pageHeader(root, T("Search", "Ara"), T("Find a song, an artist or paste a YouTube link", "Şarkı, sanatçı ara ya da YouTube bağlantısı yapıştır"))
+	pageHeader(root, "Search: YouTube", "Song, artist, link or Roblox ID")
 	local bar = Make.frame({ Size = UDim2.new(1, 0, 0, 34), Position = UDim2.fromOffset(0, 44) }, root)
 	local input = Make.input({
 		Size = UDim2.new(1, -90, 1, 0),
@@ -3497,32 +3491,37 @@ App.pages.search = function(root)
 		end
 	end)
 
-	local chipBar = Make.scroll({
-		Size = UDim2.new(1, 0, 0, 28),
-		Position = UDim2.fromOffset(0, 84),
-		AutomaticCanvasSize = Enum.AutomaticSize.X,
-		ScrollingDirection = Enum.ScrollingDirection.X,
-		ScrollBarThickness = 0,
-	}, root)
-	List(chipBar, 14, Enum.FillDirection.Horizontal)
-	Widgets.chips(chipBar, {
-		{ "relevance", T("Relevance", "Alaka") },
-		{ "view", T("Most viewed", "En çok izlenen") },
-	}, Search.order,function(id)
-Search.order = id
-Search.refilter()
-end).LayoutOrder = 1
-	Widgets.chips(chipBar, {
-		{ "any", T("Any length", "Her süre") },
-		{ "short", T("Short", "Kısa") },
-		{ "medium", T("Medium", "Orta") },
-		{ "long", T("Long", "Uzun") },
-	}, Search.duration,function(id)
-Search.duration = id
-Search.refilter()
-end).LayoutOrder = 2
+	local panel = Make.frame({ Size = UDim2.new(1, 0, 0, 104), Position = UDim2.fromOffset(0, 84), fill = "Panel", radius = 8, Visible = false, ZIndex = 5 }, root)
+	local rows
+	local function fill()
+		if rows then
+			rows:Destroy()
+		end
+		rows = Make.frame({ Size = UDim2.new(1, 0, 0, 64) }, panel)
+		List(rows, 6)
+		Widgets.chips(rows, { { "relevance", "Relevance" }, { "view", "Most viewed" } }, Search.order, function(id)
+			Search.order = id
+		end).LayoutOrder = 1
+		Widgets.chips(rows, { { "any", "Any length" }, { "short", "Short" }, { "medium", "Medium" }, { "long", "Long" } }, Search.duration, function(id)
+			Search.duration = id
+		end).LayoutOrder = 2
+	end
+	fill()
+	Make.button({ Text = "Apply filters", TextSize = 11, Size = UDim2.new(0.5, -4, 0, 28), Position = UDim2.fromOffset(0, 70), fill = "Accent", color = "White", radius = 7, onClick = function()
+		panel.Visible = false
+		Search.refilter()
+	end }, panel)
+	Make.button({ Text = "Remove filters", TextSize = 11, Size = UDim2.new(0.5, -4, 0, 28), Position = UDim2.new(0.5, 4, 0, 70), fill = "Field", radius = 7, onClick = function()
+		Search.order, Search.duration = "relevance", "any"
+		fill()
+		panel.Visible = false
+		Search.refilter()
+	end }, panel)
+	Make.button({ Text = "⚙", Size = UDim2.fromOffset(32, 30), AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), radius = 7, fill = "Field", onClick = function()
+		panel.Visible = not panel.Visible
+	end }, root)
 
-	local list = Make.scroll({ Size = UDim2.new(1, 0, 1, -120), Position = UDim2.fromOffset(0, 120) }, root)
+	local list = Make.scroll({ Size = UDim2.new(1, 0, 1, -86), Position = UDim2.fromOffset(0, 86) }, root)
 	List(list, 6)
 	Pad(list, 0, 0, 6, 8)
 
@@ -3598,182 +3597,94 @@ end
 
 -- ─── PAGE: PLAYER ───
 App.pages.player = function(root)
-	pageHeader(root, T("Now Playing", "Şu An Çalıyor"), T("Controls and your queue", "Kontroller ve çalma sırası"))
-	local left = Make.scroll({ Size = UDim2.new(1, 0, 1, -44), Position = UDim2.fromOffset(0, 44), ScrollBarThickness = 0 }, root)
-	List(left, 8, Enum.FillDirection.Vertical, Enum.HorizontalAlignment.Center)
+	local cur = Make.label({ Text = "0:00", TextSize = 12, Font = Enum.Font.GothamBold, Size = UDim2.fromOffset(60, 20) }, root)
+	local len = Make.label({ Text = "0:00", TextSize = 12, Font = Enum.Font.GothamBold, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(60, 20), TextXAlignment = Enum.TextXAlignment.Right }, root)
+	local rep = Make.button({ Size = UDim2.fromOffset(72, 22), Position = UDim2.new(0.5, -50, 0, 0), TextSize = 10, radius = 11, fill = "Field" }, root)
+	Make.button({ Text = "▣", Size = UDim2.fromOffset(26, 22), Position = UDim2.new(0.5, 28, 0, 0), radius = 11, fill = "Field", onClick = function()
+		App.setVisible(false)
+	end }, root)
 
-	local cover = Make.frame({ Size = UDim2.new(1, -8, 0, 110), fill = "Card", radius = 5, ClipsDescendants = true, LayoutOrder = 1 }, left)
-	Neon.border(cover, 2)
-	Make.label({ Text = "🎵", TextSize = 52, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center }, cover)
-	local coverImg = New("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ScaleType = Enum.ScaleType.Crop }, cover)
-	Corner(coverImg, 5)
-	local title = Make.label({ Font = Enum.Font.GothamBold, TextSize = 14, Size = UDim2.new(1, -8, 0, 18), TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 2 }, left)
-	local artist = Make.label({ TextSize = 11, color = "Sub", Size = UDim2.new(1, -8, 0, 14), TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = 3 }, left)
+	local card = Make.frame({ Position = UDim2.fromOffset(0, 26), Size = UDim2.new(1, 0, 1, -154), fill = "Card", radius = 8, ClipsDescendants = true }, root)
+	Neon.border(card, 2)
+	Make.label({ Text = "▶ NovaTunes", Font = Enum.Font.GothamBlack, TextSize = 15, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center }, card)
+	local cover = New("ImageLabel", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ScaleType = Enum.ScaleType.Crop }, card)
 
-	local actions = Make.frame({ Size = UDim2.new(1, -8, 0, 26), LayoutOrder = 3 }, left)
-	List(actions, 8, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center)
-	local favBtn = Make.button({
-		LayoutOrder = 1,
-		Size = UDim2.fromOffset(34, 26),
-		Text = "🤍",
-		radius = 13,
-		onClick = function()
-			if Player.track then
-				Lists.toggleFav(Player.track)
-			end
-		end,
-	}, actions)
-	Make.button({
-		LayoutOrder = 2,
-		Size = UDim2.fromOffset(84, 26),
-		Text = T("Add to list", "Listeye ekle"),
-		TextSize = 11,
-		radius = 13,
-		onClick = function()
-			if Player.track then
-				Lists.pick(Player.track)
-			end
-		end,
-	}, actions)
-	Make.button({
-		LayoutOrder = 5,
-		Size = UDim2.fromOffset(34, 26),
-		Text = "📤",
-		radius = 13,
-		onClick = function()
-			if Player.track then
-				Chat.shareTrack(Player.track)
-			end
-		end,
-	}, actions)
-	local function renderFav()
-		favBtn.Text = Player.track and Lists.isFav(Player.track.id) and "❤️" or "🤍"
-	end
-	renderFav()
-	onSignal(Player.onTrack, renderFav)
-	onSignal(Lists.onChange, renderFav)
+	local seekWrap = Make.frame({ Position = UDim2.new(0, 6, 1, -124), Size = UDim2.new(1, -12, 0, 18) }, root)
+	local seek = Widgets.slider(seekWrap, { min = 0, max = 1, value = 0, onChange = function(v, final)
+		if final then
+			Player.seek(v)
+		end
+	end })
 
-	local seekWrap = Make.frame({ Size = UDim2.new(1, -8, 0, 32), LayoutOrder = 4 }, left)
-	local seek = Widgets.slider(seekWrap, {
-		min = 0,
-		max = 1,
-		value = 0,
-		size = UDim2.new(1, 0, 0, 16),
-		onChange = function(v, final)
-			if final then
-				Player.seek(v)
-			end
-		end,
-	})
-	local tCur = Make.label({ Text = "0:00", TextSize = 10, color = "Dim", Size = UDim2.new(0.5, 0, 0, 12), Position = UDim2.fromOffset(0, 18) }, seekWrap)
-	local tEnd = Make.label({ Text = "0:00", TextSize = 10, color = "Dim", Size = UDim2.new(0.5, 0, 0, 12), Position = UDim2.fromScale(0.5, 0), TextXAlignment = Enum.TextXAlignment.Right }, seekWrap)
-	tEnd.Position = UDim2.new(0.5, 0, 0, 18)
-
-	local transport = Make.frame({ Size = UDim2.new(1, -8, 0, 46), LayoutOrder = 5 }, left)
-	local function tbtn(x, w)
-		return Make.ghost({ Size = UDim2.fromOffset(w, w), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(x, 0, 0.5, 0) }, transport)
-	end
-	local shuffleBtn = tbtn(0.1, 30)
-	shuffleBtn.Text, shuffleBtn.TextSize = "🔀", 16
-	shuffleBtn.Activated:Connect(Player.toggleShuffle)
-	local prevBtn = tbtn(0.3, 30)
-	Icons.prev(prevBtn, 16, "Text")
-	prevBtn.Activated:Connect(function()
-		Player.prev()
+	local info = Make.frame({ Position = UDim2.new(0, 0, 1, -102), Size = UDim2.new(1, 0, 0, 50), fill = "Card", radius = 8 }, root)
+	local thumb = New("ImageLabel", { Size = UDim2.fromOffset(40, 40), Position = UDim2.fromOffset(6, 5), BackgroundColor3 = Theme.Field, BorderSizePixel = 0, ScaleType = Enum.ScaleType.Crop }, info)
+	Corner(thumb, 20)
+	local title = Make.label({ Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(52, 9), Size = UDim2.new(1, -104, 0, 16), TextXAlignment = Enum.TextXAlignment.Center }, info)
+	local artist = Make.label({ TextSize = 10, color = "Sub", Position = UDim2.fromOffset(52, 27), Size = UDim2.new(1, -104, 0, 14), TextXAlignment = Enum.TextXAlignment.Center }, info)
+	local disc = Make.frame({ Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, -46, 0, 5), fill = "Field", radius = 20 }, info)
+	Make.frame({ Size = UDim2.fromOffset(14, 14), Position = UDim2.fromOffset(13, 13), fill = "Accent", radius = 7 }, disc)
+	Make.frame({ Size = UDim2.fromOffset(12, 2), Position = UDim2.fromOffset(22, 7), fill = "Sub", radius = 1 }, disc)
+	local spin
+	spin = RunService.RenderStepped:Connect(function(dt)
+		if not disc.Parent then
+			spin:Disconnect()
+		elseif App.visible and Player.playing then
+			disc.Rotation = (disc.Rotation + dt * 90) % 360
+		end
 	end)
-	local playBtn = Make.button({
-		Size = UDim2.fromOffset(44, 44),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		fill = "Accent",
-		radius = 22,
-		onClick = Player.togglePlay,
-	}, transport)
-	Neon.border(playBtn, 2)
-	local playIcon = Icons.play(playBtn, 18, "White")
-	local pauseIcon = Icons.pause(playBtn, 18, "White")
-	local nextBtn = tbtn(0.7, 30)
-	Icons.next(nextBtn, 16, "Text")
-	nextBtn.Activated:Connect(function()
-		Player.next(false)
-	end)
-	local repeatBtn = tbtn(0.9, 30)
-	repeatBtn.TextSize = 16
-	repeatBtn.Activated:Connect(Player.cycleRepeat)
 
-	local volWrap = Make.frame({ Size = UDim2.new(1, -8, 0, 24), LayoutOrder = 6 }, left)
-	Make.label({ Text = "🔊", TextSize = 14, Size = UDim2.fromOffset(22, 24) }, volWrap)
-	Widgets.slider(volWrap, {
-		min = 0,
-		max = 1,
-		value = Player.volume,
-		position = UDim2.fromOffset(28, 2),
-		size = UDim2.new(1, -28, 0, 20),
-		onChange = function(v)
-			Player.setVolume(v)
-		end,
-	})
-
-	-- queue
-	local right = Make.frame({ Size = UDim2.new(1, -250, 1, -44), Position = UDim2.new(0, 250, 0, 44), Visible = false }, root)
-	local qTitle = Make.label({ Font = Enum.Font.GothamBold, TextSize = 12, Size = UDim2.new(1, -80, 0, 22) }, right)
-	Make.button({
-		Size = UDim2.fromOffset(70, 22),
-		Position = UDim2.new(1, -70, 0, 0),
-		Text = T("Clear", "Temizle"),
-		TextSize = 11,
-		color = "Sub",
-		radius = 11,
-		onClick = Player.clearQueue,
-	}, right)
-	local qList = Make.scroll({ Size = UDim2.new(1, 0, 1, -28), Position = UDim2.fromOffset(0, 28) }, right)
-	List(qList, 6)
-	Pad(qList, 0, 0, 6, 8)
-
-	local function renderQueue()
-		qTitle.Text = string.format(T("Up next  ·  %d", "Sıradakiler  ·  %d"), #Player.queue)
-		clear(qList)
-		if #Player.queue == 0 then
-			emptyState(qList, "📜", T("Queue is empty", "Sıra boş"), T("Use + on a song to add it here.", "Bir şarkıdaki + ile buraya ekle."))
-		else
-			for i, tr in ipairs(Player.queue) do
-				trackRow(qList, tr, "queue", i, i)
-			end
+	local row = Make.frame({ Position = UDim2.new(0, 0, 1, -48), Size = UDim2.new(1, 0, 0, 48), fill = "Card", radius = 8 }, root)
+	Neon.border(row, 2)
+	List(row, 10, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center).VerticalAlignment = Enum.VerticalAlignment.Center
+	local function round(order, text, click)
+		return Make.button({ LayoutOrder = order, Size = UDim2.fromOffset(40, 40), Text = text or "", TextSize = 12, fill = "Accent", color = "White", radius = 20, onClick = click }, row)
+	end
+	local function jump(sec)
+		if Player.length > 0 then
+			Player.seek(clamp((Player.position + sec) / Player.length, 0, 1))
 		end
 	end
-	local function renderTrack()
-		local tr = Player.track
-		title.Text = tr and tostring(tr.title) or T("Nothing playing", "Hiçbir şey çalmıyor")
-		artist.Text = tr and tostring(tr.artist or "") or ""
-		coverImg.Image = ""
-		if tr and tr.thumbUrl then
-			Img.load(coverImg, tr.thumbUrl)
-		end
-		tEnd.Text = fmtTime(Player.length)
-		renderQueue()
+	Icons.prev(round(1, nil, Player.prev), 16, "White")
+	round(2, "-10", function() jump(-10) end)
+	local play = round(3, nil, Player.togglePlay)
+	local playIcon = Icons.play(play, 16, "White")
+	local pauseIcon = Icons.pause(play, 16, "White")
+	round(4, "+10", function() jump(10) end)
+	Icons.next(round(5, nil, function() Player.next(false) end), 16, "White")
+
+	local function renderRepeat()
+		rep.Text = "Repeat: " .. tostring(Store.data.repeatMode)
 	end
+	rep.Activated:Connect(function()
+		Player.cycleRepeat()
+		renderRepeat()
+	end)
 	local function renderState()
-		if Player.track then
-			artist.Text = Player.loading and T("Preparing the song…", "Şarkı hazırlanıyor…") or tostring(Player.track.artist or "")
-		end
 		playIcon.Visible = not Player.playing
 		pauseIcon.Visible = Player.playing
-		shuffleBtn.TextTransparency = Player.shuffle and 0 or 0.65
-		repeatBtn.Text = Player.repeatMode == "one" and "🔂" or "🔁"
-		repeatBtn.TextTransparency = Player.repeatMode == "off" and 0.65 or 0
 	end
-	renderTrack()
+	local function renderTime()
+		cur.Text = fmtTime(Player.position)
+		len.Text = fmtTime(Player.length)
+		seek.set(Player.length > 0 and Player.position / Player.length or 0)
+	end
+	local function renderTrack()
+		local t = Player.track
+		title.Text = t and tostring(t.title or "?") or "Hey you!"
+		artist.Text = t and ("By " .. tostring(t.artist or "?")) or "Play a song for me"
+		cover.Image, thumb.Image = "", ""
+		if t and t.thumbUrl then
+			Img.load(cover, t.thumbUrl)
+			Img.load(thumb, t.thumbUrl)
+		end
+		renderTime()
+	end
+	renderRepeat()
 	renderState()
-	onSignal(Player.onQueue, renderQueue)
+	renderTrack()
 	onSignal(Player.onTrack, renderTrack)
 	onSignal(Player.onState, renderState)
-	onSignal(Player.onProgress, function()
-		tCur.Text = fmtTime(Player.position)
-		tEnd.Text = fmtTime(Player.length)
-		if Player.length > 0 then
-			seek.set(Player.position / Player.length)
-		end
-	end)
+	onSignal(Player.onProgress, renderTime)
 end
 
 -- ─── PAGE: DOWNLOADS ───
@@ -3998,7 +3909,7 @@ end
 
 App.pages.chat = function(root)
 	local gifPanel
-	pageHeader(root, T("Global Chat", "Global Sohbet"), T("Talk with everyone using NovaTunes", "NovaTunes kullanan herkesle konuş"))
+	
 	local pill = Make.frame({
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, 0, 0, 0),
@@ -4007,14 +3918,18 @@ App.pages.chat = function(root)
 		fill = "Card",
 		radius = 12,
 		stroke = "Stroke",
+		Visible = false,
 	}, root)
 	Pad(pill, 10, 0, 12, 0)
 	List(pill, 6, Enum.FillDirection.Horizontal).VerticalAlignment = Enum.VerticalAlignment.Center
 	local dot = Make.frame({ Size = UDim2.fromOffset(8, 8), fill = "Dim", radius = 4, LayoutOrder = 1 }, pill)
 	local pillText = Make.label({ TextSize = 11, color = "Sub", Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 2, TextTruncate = Enum.TextTruncate.None }, pill)
 
-	local scroll = Make.scroll({ Position = UDim2.fromOffset(0, 44), Size = UDim2.new(1, 0, 1, -90) }, root)
+	local scroll = Make.scroll({ Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 1, -78) }, root)
 	List(scroll, 8)
+	Make.button({ Text = "˅", TextSize = 16, Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -44), radius = 15, fill = "Field", stroke = "Stroke", ZIndex = 4, onClick = function()
+		scroll.CanvasPosition = Vector2.new(0, 1e6)
+	end }, root)
 	Pad(scroll, 0, 0, 6, 4)
 
 	local bottom = Make.frame({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 38) }, root)
@@ -4079,7 +3994,7 @@ App.pages.chat = function(root)
 	Make.button({
 		Size = UDim2.fromOffset(58, 36),
 		Position = UDim2.new(1, -58, 0, 0),
-		Text = T("Send", "Gönder"),
+		Text = "➤",
 		fill = "Accent",
 		color = "White",
 		radius = 8,
@@ -4107,7 +4022,7 @@ App.pages.chat = function(root)
 			extra += 26
 		end
 		bottom.Size = UDim2.new(1, 0, 0, 38 + extra)
-		scroll.Size = UDim2.new(1, 0, 1, -(90 + extra))
+		scroll.Size = UDim2.new(1, 0, 1, -(78 + extra))
 	end
 
 	local function renderStatus()
@@ -4193,16 +4108,36 @@ LayoutOrder = 3,
 }, info)
 end
 		Make.ghost({
-			Size = UDim2.fromOffset(50, 14),
+			Size = UDim2.fromOffset(20, 14),
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -4, 0, 0),
-			Text = T("Reply", "Yanıtla"),
+			Position = UDim2.new(1, -26, 0, 0),
+			Text = "←",
 			TextSize = 10,
 			Font = Enum.Font.GothamMedium,
 			TextColor3 = Theme.Dim,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			onClick = function()
 				Chat.setReply(msg)
+			end,
+		}, head)
+		Make.ghost({
+			Size = UDim2.fromOffset(20, 14),
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -48, 0, 0),
+			Text = "C",
+			TextSize = 12,
+			Font = Enum.Font.GothamBold,
+			TextColor3 = Theme.Accent,
+			onClick = function()
+				local text = msg.text
+				if not text or text == "" then
+					local song = msg.track and Chat.sharedTrack(msg.track)
+					local gif = msg.gif
+					text = song and ("https://youtu.be/" .. song.id) or (type(gif) == "table" and gif.url or gif) or ""
+				end
+				local clip = setclipboard or toclipboard
+				local ok = clip and text ~= "" and pcall(clip, tostring(text))
+				App.notify(ok and "Copied message" or "Could not copy.", ok and "ok" or "warn")
 			end,
 		}, head)
 		if msg.replyTo then
@@ -4216,10 +4151,10 @@ end
 		end
 		if msg.userId and msg.userId ~= lp.UserId then
 			Make.ghost({
-				Size = UDim2.fromOffset(44, 14),
+				Size = UDim2.fromOffset(20, 14),
 				AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.new(1, -56, 0, 0),
-				Text = T("Block", "Engelle"),
+				Position = UDim2.new(1, -4, 0, 0),
+				Text = "B",
 				TextSize = 10,
 				Font = Enum.Font.GothamMedium,
 				TextColor3 = Theme.Dim,
@@ -4233,7 +4168,7 @@ end
 							rows[m.id]:Destroy()
 						end
 					end
-					App.notify(T("User blocked until you rejoin.", "Kullanıcı engellendi. Ayarlar > Sohbet'ten engelleri kaldırabilirsin."), "ok")
+					App.notify(T("User blocked. Unblock in Private Chats > Blocked.", "Kullanıcı engellendi. Ayarlar > Sohbet'ten engelleri kaldırabilirsin."), "ok")
 				end,
 			}, head)
 		end
@@ -4283,10 +4218,10 @@ end
 				end)
 			end
 			Make.ghost({
-				Size = UDim2.fromOffset(40, 14),
+				Size = UDim2.fromOffset(20, 14),
 				AnchorPoint = Vector2.new(1, 0),
-				Position = UDim2.new(1, -104, 0, 0),
-				Text = T("Translate", "Çevir"),
+				Position = UDim2.new(1, -72, 0, 0),
+				Text = "🌐",
 				TextSize = 10,
 				Font = Enum.Font.GothamMedium,
 				TextColor3 = Theme.Dim,
@@ -4482,13 +4417,14 @@ local FAB_W, FAB_H = 236, 46
 
 local function navItems()
 	return {
-		{ "search", "🔍", "Search" },
-		{ "player", "🎧", "Player" },
-		{ "library", "📥", "Saved" },
-		{ "lists", "❤️", "Lists" },
-		{ "chat", "💬", "Chat" },
+		{ "player", "▶", "Media Player" },
+		{ "audio", "🎚", "Audio Settings" },
+		{ "search", "🔍", "Add Music" },
+		{ "chat", "💬", "Global Chat" },
+		{ "private", "✉", "Private Chats" },
 	}
 end
+local NAV_W, LIST_W = 140, 176
 
 App.unread = 0
 function App.renderBadge()
@@ -4524,9 +4460,9 @@ local function winSize()
 	local maxW, maxH = winLimits()
 	local w, h = Store.data.winW, Store.data.winH
 	if w <= 0 or h <= 0 then
-		w, h = 500, 420
+		w, h = 700, 340
 	end
-	return clamp(w, math.min(420, maxW), maxW), clamp(h, math.min(360, maxH), maxH)
+	return clamp(w, math.min(560, maxW), maxW), clamp(h, math.min(300, maxH), maxH)
 end
 
 local function clampWinPos(x, y)
@@ -4612,7 +4548,7 @@ local function buildHeader(win)
 	Make.label({ Text = "🎵", TextSize = 13, Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center }, logo)
 	Neon.text(Make.label({ Text = "NovaTunes", Font = Enum.Font.GothamBold, TextSize = 14, Position = UDim2.fromOffset(44, 0), Size = UDim2.fromOffset(90, HEADER_H) }, header))
 
-	Make.button({ Text = "Hide  ▾", Font = Enum.Font.GothamBold, TextSize = 11, Size = UDim2.fromOffset(72, 26), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0), fill = "Field", radius = 13, stroke = "Stroke", onClick = function()
+	Make.button({ Text = "✕", Font = Enum.Font.GothamBold, TextSize = 11, Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), fill = "Accent", radius = 15, stroke = "Stroke", onClick = function()
 		App.setVisible(false)
 	end }, header)
 
@@ -4631,21 +4567,150 @@ local function buildHeader(win)
 	})
 end
 
-local function buildTabs(win)
-	local bar = Make.frame({ Name = "Tabs", Position = UDim2.new(0, 6, 1, -TAB_H), Size = UDim2.new(1, -12, 0, TAB_H - 6), fill = "Panel", radius = 10 }, win)
-	List(bar, 4, Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center)
+local function pill(parent, text)
+	local head = Make.frame({ Size = UDim2.new(1, -8, 0, 30), Position = UDim2.fromOffset(4, 4), fill = "Accent", radius = 15 }, parent)
+	Make.label({ Text = text, Font = Enum.Font.GothamBlack, TextSize = 14, color = "White", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center }, head)
+end
+
+local function buildNav(win)
+	local side = Make.frame({ Position = UDim2.fromOffset(6, 48), Size = UDim2.new(0, NAV_W, 1, -54), fill = "Panel", radius = 8 }, win)
+	Neon.border(side, 1.5)
+	pill(side, "🚀 Navigation")
+	local list = Make.scroll({ Position = UDim2.fromOffset(4, 40), Size = UDim2.new(1, -8, 1, -44), ScrollBarThickness = 0 }, side)
+	List(list, 5)
 	for i, item in ipairs(navItems()) do
-		local btn = Make.button({ LayoutOrder = i, Size = UDim2.new(0.2, -4, 1, 0), fill = "Panel", radius = 10, onClick = function()
+		local btn = Make.button({ LayoutOrder = i, Size = UDim2.new(1, 0, 0, 40), fill = "Panel", radius = 8, stroke = "Stroke", onClick = function()
 			App.openPage(item[1])
-		end }, bar)
-		local mark = Make.frame({ Size = UDim2.new(0, 22, 0, 3), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -1), fill = "Accent", radius = 2, Visible = false }, btn)
-		Make.label({ Text = item[2], TextSize = 14, Position = UDim2.fromOffset(0, 3), Size = UDim2.new(1, 0, 0, 18), TextXAlignment = Enum.TextXAlignment.Center }, btn)
-		local name = Make.label({ Text = item[3], Font = Enum.Font.GothamBold, TextSize = 10, color = "Sub", Position = UDim2.fromOffset(0, 21), Size = UDim2.new(1, 0, 0, 13), TextXAlignment = Enum.TextXAlignment.Center }, btn)
+		end }, list)
+		local mark = Make.frame({ Size = UDim2.new(0, 3, 1, -12), Position = UDim2.fromOffset(2, 6), fill = "Accent", radius = 2, Visible = false }, btn)
+		Make.label({ Text = item[2], TextSize = 15, Position = UDim2.fromOffset(6, 0), Size = UDim2.new(0, 24, 1, 0), TextXAlignment = Enum.TextXAlignment.Center }, btn)
+		local name = Make.label({ Text = item[3], Font = Enum.Font.GothamBold, TextSize = 11, color = "Sub", Position = UDim2.fromOffset(33, 0), Size = UDim2.new(1, -35, 1, 0) }, btn)
 		UI.railBtns[item[1]] = { btn = btn, bar = mark, name = name }
 		if item[1] == "chat" then
-			UI.tabBadge = makeBadge(btn, UDim2.new(0.5, 16, 0, 9))
+			UI.tabBadge = makeBadge(btn, UDim2.new(1, -10, 0, 8))
 		end
 	end
+end
+
+local function buildPlaylist(win)
+	local side = Make.frame({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 48), Size = UDim2.new(0, LIST_W, 1, -54), fill = "Panel", radius = 8 }, win)
+	Neon.border(side, 1.5)
+	pill(side, "♫ Playlist")
+	local list = Make.scroll({ Position = UDim2.fromOffset(4, 40), Size = UDim2.new(1, -8, 1, -78) }, side)
+	List(list, 5)
+	local index = 1
+	local query = Make.input({ Position = UDim2.fromOffset(4, 38), Size = UDim2.new(1, -8, 0, 24), PlaceholderText = "Search playlist…", radius = 6, Visible = false }, side)
+
+	local function unique(sources, keep)
+		local out, seen = {}, {}
+		for _, source in ipairs(sources) do
+			for _, t in ipairs(source) do
+				if not seen[t.id] and (not keep or keep(t)) then
+					seen[t.id] = true
+					out[#out + 1] = t
+				end
+			end
+		end
+		return out
+	end
+	local function categories()
+		local sources = { Lists.favorites, Downloads.items, Store.data.recent }
+		local out = {
+			{ "All", unique(sources), "all" },
+			{ "Favorites", Lists.favorites, "fav" },
+			{ "Saved", Downloads.items, "saved" },
+			{ "Roblox IDs", unique(sources, function(t) return t.rbxId ~= nil end), "all" },
+			{ "Local Audios", Audio.localTracks(), "local" },
+			{ "Search", unique(sources, function(t)
+				return string.find(string.lower(tostring(t.title)), string.lower(query.Text), 1, true) ~= nil
+			end), "all" },
+			{ "Queue", Player.queue, "queue" },
+		}
+		for _, pl in ipairs(Lists.playlists) do
+			out[#out + 1] = { pl.name, pl.tracks, "user", pl.id }
+		end
+		return out
+	end
+
+	local armed
+	local label
+	local function render()
+		local cats = categories()
+		index = (index - 1) % #cats + 1
+		local cat = cats[index]
+		local kind = cat[3]
+		label.Text = tostring(cat[1])
+		query.Visible = cat[1] == "Search"
+		list.Position = UDim2.fromOffset(4, query.Visible and 66 or 40)
+		list.Size = UDim2.new(1, -8, 1, query.Visible and -104 or -78)
+		clear(list)
+		if #cat[2] == 0 then
+			local hint = kind == "local" and ("Add mp3/ogg files to the " .. tostring(Audio.localDir) .. " folder.") or "There is nothing in this category at the moment."
+			Make.text({ Text = "📁\nEmpty\n" .. hint, TextSize = 11, color = "Sub", TextXAlignment = Enum.TextXAlignment.Center }, list)
+		end
+		for i, t in ipairs(cat[2]) do
+			local on = Player.track and Player.track.id == t.id
+			local row = Make.button({ LayoutOrder = i, Size = UDim2.new(1, -4, 0, 34), fill = on and "Accent" or "Card", radius = 7, onClick = function()
+				if kind == "queue" then
+					Player.playIndex(i)
+				else
+					Player.playTrack(t)
+				end
+			end }, list)
+			Make.label({ Text = "♪ " .. tostring(t.title or "?"), TextSize = 10, Font = Enum.Font.GothamBold, color = on and "White" or "Text", Position = UDim2.fromOffset(6, 0), Size = UDim2.new(1, -56, 1, 0) }, row)
+			Make.button({ Text = Lists.isFav(t.id) and "★" or "☆", TextSize = 14, Size = UDim2.fromOffset(22, 24), Position = UDim2.new(1, -48, 0, 5), radius = 6, fill = "Field", onClick = function()
+				Lists.toggleFav(t)
+			end }, row)
+			Make.button({ Text = "🗑", TextSize = 11, Size = UDim2.fromOffset(22, 24), Position = UDim2.new(1, -24, 0, 5), radius = 6, fill = "Field", onClick = function()
+				if kind == "queue" then
+					Player.removeAt(i)
+				elseif kind == "fav" then
+					Lists.toggleFav(t)
+				elseif kind == "user" then
+					Lists.removeFrom(cat[4], t.id)
+				elseif kind == "local" then
+					App.notify("Delete local files from the folder.", "info")
+				elseif armed ~= t.id then
+					armed = t.id
+					App.notify("Tap the bin again to remove it.", "warn")
+				else
+					armed = nil
+					local recent = {}
+					for _, old in ipairs(Store.data.recent) do
+						if old.id ~= t.id then
+							recent[#recent + 1] = old
+						end
+					end
+					Store.set("recent", recent)
+					if Lists.isFav(t.id) then
+						Lists.toggleFav(t)
+					end
+					Downloads.remove(t.id)
+					render()
+				end
+			end }, row)
+		end
+	end
+	query:GetPropertyChangedSignal("Text"):Connect(function()
+		if query.Visible then
+			render()
+		end
+	end)
+
+	local function arrow(text, pos, step)
+		Make.button({ Text = text, Size = UDim2.fromOffset(32, 28), Position = pos, fill = "Accent", color = "White", radius = 7, onClick = function()
+			index += step
+			render()
+		end }, side)
+	end
+	arrow("←", UDim2.new(0, 4, 1, -34), -1)
+	arrow("→", UDim2.new(1, -36, 1, -34), 1)
+	label = Make.label({ Font = Enum.Font.GothamBold, TextSize = 12, color = "Accent", Position = UDim2.new(0, 40, 1, -34), Size = UDim2.new(1, -80, 0, 28), TextXAlignment = Enum.TextXAlignment.Center }, side)
+	render()
+	onSignal(Player.onTrack, render)
+	onSignal(Player.onQueue, render)
+	onSignal(Lists.onChange, render)
+	onSignal(Downloads.onChange, render)
 end
 
 local function buildMini(win)
@@ -4740,7 +4805,7 @@ local function buildGrip(win)
 		onMove = function(s, dx, dy)
 			local maxW, maxH = winLimits()
 			local sc = App.scaleValue()
-			UI.win.Size = UDim2.fromOffset(clamp(s.w + dx / sc, math.min(420, maxW), maxW), clamp(s.h + dy / sc, math.min(360, maxH), maxH))
+			UI.win.Size = UDim2.fromOffset(clamp(s.w + dx / sc, math.min(560, maxW), maxW), clamp(s.h + dy / sc, math.min(300, maxH), maxH))
 		end,
 		onEnd = function()
 			Store.set("winW", UI.win.Size.X.Offset)
@@ -4817,7 +4882,7 @@ local function buildUI()
 		Visible = App.visible,
 	}, Gui)
 	UI.win = win
-	Neon.border(win, 1)
+	Neon.border(win, 3)
 	UI.scale = New("UIScale", { Scale = sc }, win)
 	UI.frames, UI.railBtns, UI.current = {}, {}, nil
 	local x2, y2 = clampWinPos(px, py)
@@ -4825,22 +4890,22 @@ local function buildUI()
 
 	UI.content = Make.frame({
 		Name = "Content",
-		Position = UDim2.fromOffset(6, 48),
-		Size = UDim2.new(1, -12, 1, -(52 + MINI_H + TAB_H)),
+		Position = UDim2.fromOffset(NAV_W + 12, 48),
+		Size = UDim2.new(1, -(NAV_W + LIST_W + 24), 1, -54),
 		ClipsDescendants = true,
 		fill = "Panel",
 		radius = 5,
 	}, win)
 	buildHeader(win)
-	buildTabs(win)
-	buildMini(win)
+	buildNav(win)
+	buildPlaylist(win)
 	Make.frame({ Position = UDim2.fromOffset(0, 42), Size = UDim2.new(1, 0, 0, 3), fill = "Accent" }, win)
 	buildGrip(win)
 	UI.fab = buildFab()
 	UI.fab.Visible = not App.visible
 	local start = Store.data.page
-	if not App.pages[start] then
-		start = "search"
+	if not UI.railBtns[start] then
+		start = "player"
 	end
 	App.openPage(start)
 	App.renderBadge()
@@ -4910,16 +4975,21 @@ AppJan:add(Player.onTrack:Connect(function()
 	Store.set("recent", list)
 end))
 
--- ─── SOUND EFFECTS (row on the Player page) ───
+-- ─── AUDIO SETTINGS TAB ───
 do
 	local FX = {
-		off = { speed = 1 },
-		slowed = { speed = 0.85, class = "ReverbSoundEffect", props = { DecayTime = 2.5, WetLevel = -10 } },
-		nightcore = { speed = 1.22 },
-		bass = { speed = 1, eq = { 8, 0, -2 } },
-		reverb = { speed = 1, class = "ReverbSoundEffect", props = { DecayTime = 3, WetLevel = -6 } },
-		echo = { speed = 1, class = "EchoSoundEffect", props = { Delay = 0.35, Feedback = 0.35, WetLevel = -8 } },
-		underwater = { speed = 1, eq = { 4, -12, -30 } },
+		off = { 1, 0, 0, 0 },
+		reverb = { 1, 0, 0, 0, "ReverbSoundEffect", { DecayTime = 3, WetLevel = -6 } },
+		echo = { 1, 0, 0, 0, "EchoSoundEffect", { Delay = 0.35, Feedback = 0.35, WetLevel = -8 } },
+		distortion = { 1, -4, 2, -2, "DistortionSoundEffect", { Level = 0.5 } },
+		chorus = { 1, 0, 0, 0, "ChorusSoundEffect", { Depth = 0.45, Mix = 0.5, Rate = 1.5 } },
+		flanger = { 1, 0, 0, 0, "FlangeSoundEffect", { Depth = 0.5, Mix = 0.8, Rate = 0.5 } },
+		underwater = { 1, 4, -12, -30 },
+		kid = { 1.45, -5, 2, 4 },
+		bug = { 1, 0, 0, 0, "TremoloSoundEffect", { Depth = 1, Frequency = 18 } },
+		slowed = { 0.85, 0, 0, 0, "ReverbSoundEffect", { DecayTime = 2.5, WetLevel = -10 } },
+		nightcore = { 1.22, 0, 0, 0 },
+		bass = { 1, 8, 0, -2 },
 	}
 	local extra
 	local function apply()
@@ -4932,13 +5002,12 @@ do
 			extra:Destroy()
 			extra = nil
 		end
-		s.PlaybackSpeed = f.speed
+		s.PlaybackSpeed = Store.data.speed
 		if Player.eq then
-			local eq = f.eq or { 0, 0, 0 }
-			Player.eq.LowGain, Player.eq.MidGain, Player.eq.HighGain = eq[1], eq[2], eq[3]
+			Player.eq.LowGain, Player.eq.MidGain, Player.eq.HighGain = Store.data.eqLow, Store.data.eqMid, Store.data.eqHigh
 		end
-		if f.class then
-			extra = New(f.class, f.props, s)
+		if f[5] then
+			extra = New(f[5], f[6], s)
 		end
 	end
 	local ensure = Player.ensureSound
@@ -4950,15 +5019,59 @@ do
 		end
 		return s
 	end
-	local page = App.pages.player
-	App.pages.player = function(root)
-		local top = Make.scroll({ Size = UDim2.new(1, 0, 0, 30), AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X, ScrollBarThickness = 0 }, root)
-		List(top, 6, Enum.FillDirection.Horizontal)
-		Widgets.chips(top, { { "off", "Normal" }, { "slowed", "Slowed" }, { "nightcore", "Nightcore" }, { "bass", "Bass" }, { "reverb", "Reverb" }, { "echo", "Echo" }, { "underwater", "Underwater" } }, Store.data.fx, function(id)
+	App.pages.audio = function(root)
+		local list = Make.scroll({ Size = UDim2.fromScale(1, 1) }, root)
+		List(list, 6)
+		local sliders, buttons = {}, {}
+		local function paint()
+			for id, b in pairs(buttons) do
+				Make.rest(b, Store.data.fx == id and Theme.Accent or Theme.Card)
+			end
+		end
+		local function choose(id)
+			local f = FX[id]
 			Store.set("fx", id)
+			for i, key in ipairs({ "speed", "eqLow", "eqMid", "eqHigh" }) do
+				Store.set(key, f[i])
+				sliders[key](f[i])
+			end
 			apply()
-		end)
-		page(Make.frame({ Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 1, -30) }, root))
+			paint()
+		end
+		for i, o in ipairs({ { "off", "None" }, { "reverb", "Reverb" }, { "echo", "Echo" }, { "distortion", "Distortion" }, { "chorus", "Chorus" }, { "flanger", "Flanger" }, { "underwater", "Underwater" }, { "kid", "Kid" }, { "bug", "Bug" }, { "slowed", "Slowed" }, { "nightcore", "Nightcore" }, { "bass", "Bass" } }) do
+			buttons[o[1]] = Make.button({ LayoutOrder = i, Size = UDim2.new(1, -8, 0, 30), Text = "✨  " .. o[2], TextSize = 12, radius = 7, fill = "Card", onClick = function()
+				choose(o[1])
+			end }, list)
+		end
+		Make.button({ LayoutOrder = 20, Size = UDim2.new(1, -8, 0, 30), Text = "Reset", TextSize = 12, radius = 7, fill = "Field", onClick = function()
+			choose("off")
+			App.notify("Audio changes removed.", "ok")
+		end }, list)
+		paint()
+		local function line(order, name, key, lo, hi, value, change)
+			local box = Make.frame({ Size = UDim2.new(1, -8, 0, 38), LayoutOrder = order }, list)
+			local label = Make.label({ TextSize = 11, Font = Enum.Font.GothamBold, Size = UDim2.new(1, 0, 0, 14) }, box)
+			local wrap = Make.frame({ Position = UDim2.fromOffset(6, 16), Size = UDim2.new(1, -12, 0, 20) }, box)
+			local function show(v)
+				label.Text = name .. ": " .. string.format("%.2f", v)
+			end
+			local slider = Widgets.slider(wrap, { min = lo, max = hi, value = value, onChange = function(v)
+				show(v)
+				change(v)
+			end })
+			show(value)
+			sliders[key] = function(v)
+				slider.set(v)
+				show(v)
+			end
+		end
+		line(30, "Volume", "volume", 0, 1, Store.data.volume, Player.setVolume)
+		for i, d in ipairs({ { "Speed", "speed", 0.5, 2 }, { "Low frequencies", "eqLow", -30, 10 }, { "Mid frequencies", "eqMid", -30, 10 }, { "High frequencies", "eqHigh", -30, 10 } }) do
+			line(30 + i, d[1], d[2], d[3], d[4], Store.data[d[2]], function(v)
+				Store.set(d[2], v)
+				apply()
+			end)
+		end
 	end
 end
 
@@ -5047,12 +5160,39 @@ do
 	end
 
 	local function build(root)
-		local bar = Make.frame({ Size = UDim2.new(1, 0, 0, 30) }, root)
-		local input = Make.input({ Size = UDim2.new(1, -130, 1, 0), PlaceholderText = "Roblox username…", Text = "", radius = 8, stroke = "Stroke" }, bar)
-		local action = Make.button({ Size = UDim2.fromOffset(60, 30), Position = UDim2.new(1, -124, 0, 0), Text = "Open", fill = "Accent", color = "White", radius = 8 }, bar)
-		local back = Make.button({ Size = UDim2.fromOffset(60, 30), Position = UDim2.new(1, -60, 0, 0), Text = "Back", fill = "Field", radius = 8 }, bar)
-		local list = Make.scroll({ Position = UDim2.fromOffset(0, 36), Size = UDim2.new(1, 0, 1, -36) }, root)
+		local top = Make.frame({ Size = UDim2.new(1, 0, 0, 26), fill = "Card", radius = 6 }, root)
+		Make.label({ Text = "Messages", Font = Enum.Font.GothamBold, TextSize = 12, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -140, 1, 0) }, top)
+		local bar = Make.frame({ Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, 30) }, root)
+		local input = Make.input({ Size = UDim2.new(1, -66, 1, 0), PlaceholderText = "Username or ID", Text = "", radius = 8, stroke = "Stroke" }, bar)
+		local action = Make.button({ Size = UDim2.fromOffset(60, 30), Position = UDim2.new(1, -60, 0, 0), Text = "Open", fill = "Accent", color = "White", radius = 8 }, bar)
+		local back = Make.button({ Size = UDim2.fromOffset(32, 22), Position = UDim2.fromOffset(2, 2), Text = "‹", TextSize = 16, fill = "Field", radius = 6 }, top)
+		local list = Make.scroll({ Position = UDim2.fromOffset(0, 66), Size = UDim2.new(1, 0, 1, -66) }, root)
 		List(list, 4)
+		local showingBlocked = false
+		Make.button({ Text = "Blocked", TextSize = 11, Size = UDim2.fromOffset(62, 22), Position = UDim2.new(1, -96, 0, 2), fill = "Field", radius = 6, onClick = function()
+			showingBlocked, peer, signature = true, nil, nil
+			back.Visible = true
+			clear(list)
+			local count = 0
+			for id in pairs(Store.data.blocked) do
+				count += 1
+				Make.button({ Size = UDim2.new(1, -4, 0, 28), TextSize = 11, radius = 6, fill = "Card", Text = "Unblock " .. id, onClick = function(...)
+					local blocked = Store.data.blocked
+					blocked[id] = nil
+					Store.set("blocked", blocked)
+					App.notify("Unblocked.", "ok")
+					count -= 1
+				end }, list)
+			end
+			if count == 0 then
+				Make.text({ Text = "Nobody is blocked.", TextSize = 11, color = "Sub" }, list)
+			end
+		end }, top)
+		local bell
+		bell = Make.button({ Text = Store.data.chatBell and "🔔" or "🔕", Size = UDim2.fromOffset(28, 22), Position = UDim2.new(1, -30, 0, 2), fill = "Field", radius = 6, onClick = function()
+			Store.set("chatBell", not Store.data.chatBell)
+			bell.Text = Store.data.chatBell and "🔔" or "🔕"
+		end }, top)
 		local signature
 
 		local function note(text)
@@ -5062,14 +5202,14 @@ do
 		end
 		local openThread
 		local function showList()
-			if peer then
+			if peer or showingBlocked then
 				return
 			end
 			signature = nil
-			input.PlaceholderText, action.Text, back.Visible = "Roblox username…", "Open", false
+			input.PlaceholderText, action.Text, back.Visible = "Username or ID", "Open", false
 			clear(list)
 			if #convs == 0 then
-				note("No private chats yet. Type a username above.")
+				note("👥  Start a conversation\nEnter a username or ID above. Your conversations will appear here.")
 			end
 			for i, c in ipairs(convs) do
 				local n = tonumber(c.unread) or 0
@@ -5102,6 +5242,7 @@ do
 			api("/private/read", { Userid = identity.uid, peer = id })
 		end
 		openThread = function(id)
+			showingBlocked = false
 			peer = id
 			input.Text, input.PlaceholderText, action.Text, back.Visible = "", "Message…", "Send", true
 			note("Loading…")
@@ -5123,7 +5264,10 @@ do
 						App.notify(d and d.error and tostring(d.error) or "Message not sent.", "warn")
 					end
 				else
-					local ok, userId = pcall(Players.GetUserIdFromNameAsync, Players, text)
+					local ok, userId = true, tonumber(text)
+					if not userId then
+						ok, userId = pcall(Players.GetUserIdFromNameAsync, Players, text)
+					end
 					local d = ok and api("/private/resolve?robloxId=" .. tostring(userId))
 					if d and d.ok and d.peer then
 						openThread(tostring(d.peer))
@@ -5140,7 +5284,7 @@ do
 			end
 		end)
 		back.Activated:Connect(function()
-			peer = nil
+			showingBlocked, peer = false, nil
 			showList()
 			task.spawn(refresh)
 		end)
@@ -5154,7 +5298,7 @@ do
 				refresh()
 				while App.alive and root.Parent do
 					task.wait(4)
-					if peer and App.visible and UI.current == "chat" and root.Visible then
+					if peer and App.visible and UI.current == "private" and root.Visible then
 						loadThread()
 					end
 				end
@@ -5164,21 +5308,29 @@ do
 		end)
 	end
 
+	App.pages.private = build
 	local globalPage = App.pages.chat
 	App.pages.chat = function(root)
-		local tabs = Make.frame({ Size = UDim2.new(1, 0, 0, 26) }, root)
-		List(tabs, 6, Enum.FillDirection.Horizontal)
-		local global = Make.frame({ Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 1, -30) }, root)
-		local private = Make.frame({ Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 1, -30), Visible = false }, root)
-		globalPage(global)
-		local built = false
-		Widgets.chips(tabs, { { "global", "Global" }, { "private", "Private" } }, "global", function(id)
-			global.Visible = id == "global"
-			private.Visible = id == "private"
-			if id == "private" and not built then
-				built = true
-				build(private)
+		globalPage(root)
+		local bar = Make.frame({ Size = UDim2.new(1, 0, 0, 28), fill = "Card", radius = 6, ZIndex = 3 }, root)
+		local function small(text, pos, click)
+			return Make.button({ Text = text, TextSize = 12, Size = UDim2.fromOffset(28, 24), Position = pos, radius = 6, fill = "Field", ZIndex = 4, onClick = click }, bar)
+		end
+		small("R", UDim2.fromOffset(2, 2), function()
+			App.notify("Rules: be respectful, no spam, no hate, never share personal information.", "info")
+		end)
+		Make.label({ Text = "Please Read Rules", Font = Enum.Font.GothamBold, TextSize = 11, Position = UDim2.fromOffset(34, 0), Size = UDim2.new(1, -98, 1, 0), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 4 }, bar)
+		small("♫", UDim2.new(1, -60, 0, 2), function()
+			if Player.track then
+				Chat.shareTrack(Player.track)
+			else
+				App.notify("Play a song first.", "warn")
 			end
+		end)
+		local bell
+		bell = small(Store.data.chatBell and "🔔" or "🔕", UDim2.new(1, -30, 0, 2), function()
+			Store.set("chatBell", not Store.data.chatBell)
+			bell.Text = Store.data.chatBell and "🔔" or "🔕"
 		end)
 	end
 
@@ -5243,7 +5395,7 @@ end
 
 -- ─── UNREAD CHAT MESSAGES ───
 AppJan:add(Chat.onMessage:Connect(function(msg)
-	if msg.system or msg.userId == lp.UserId or os.clock() < (Chat.quietUntil or 0) then
+	if not Store.data.chatBell or msg.system or msg.userId == lp.UserId or os.clock() < (Chat.quietUntil or 0) then
 		return
 	end
 	if App.visible and UI.current == "chat" then
